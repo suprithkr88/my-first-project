@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Problem Reporting Website</title>
+<style>
+  body { margin: 0; min-height: 100vh; font-family: 'Segoe UI', Arial; background: linear-gradient(-45deg, #c7d2fe, #fbcfe8, #a5f3fc, #ddd6fe); background-size: 400% 400%; animation: sky 12s infinite; }
+  header { background: linear-gradient(120deg, #312e81, #7c3aed, #db2777); color: white; text-align: center; padding: 15px; }
+  nav { background: #1e1b4b; text-align: center; padding: 8px; }
+  main { max-width: 700px; margin: auto; padding: 15px 15px 220px; }
+  input, textarea, select, iframe { width: 100%; box-sizing: border-box; padding: 12px; margin-bottom: 10px; border: 1px solid #cbd5e1; border-radius: 10px; }
+  iframe { height: 300px; padding: 0; }
+  button { padding: 9px 16px; margin: 0 4px 8px 0; border: 0; border-radius: 20px; background: #7c3aed; color: white; cursor: pointer; }
+  .card { background: white; padding: 15px; margin-bottom: 12px; border-radius: 12px; border-left: 6px solid orange; }
+  .card p { white-space: pre-wrap; }
+  .card img { display: block; max-width: 100%; margin: 10px 0; }
+  .Working { border-left-color: blue; }
+  .Solved { border-left-color: green; }
+  @keyframes sky { 50% { background-position: 100% 100%; } }
+  #guide { position: fixed; right: 20px; bottom: 15px; font-size: 90px; pointer-events: none; animation: come 4s ease-out both; }
+  @keyframes come { from { transform: translateX(-300px) scale(.1); opacity: 0; } }
+  #helperButton { position: fixed; left: 15px; bottom: 15px; }
+  #helper { position: fixed; left: 15px; bottom: 65px; width: 260px; background: white; padding: 15px; border-radius: 15px; box-shadow: 0 8px 25px #0004; }
+  #adminToolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; padding: 12px; border-radius: 10px; background: #ede9fe; }
+  #adminToolbar[hidden] { display: none; }
+  #actionMessage, #adminMessage { min-height: 1.4em; color: #4338ca; }
+  #adminMessage.error { color: #b42318; }
+</style>
+</head>
+<body>
+<header><h1>🚀 Problem Reporting Website</h1><p>Hi! Report your problem here 👋</p></header>
+<nav>
+  <button onclick="openPage('report')">Report</button>
+  <button onclick="openPage('problems')">Problems</button>
+  <button onclick="openPage('dashboard')">Dashboard</button>
+  <button onclick="adminLogin()">Admin</button>
+</nav>
+<main>
+  <div id="report">
+    <input id="name" placeholder="Your name">
+    <input id="phone" type="tel" placeholder="WhatsApp phone number (include country code)">
+    <input id="title" placeholder="Problem title">
+    <select id="category"><option>Water</option><option>Electricity</option><option>Road</option><option>Garbage</option><option>Other</option></select>
+    <select id="priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+    <textarea id="details" rows="4" placeholder="Problem details"></textarea>
+    <button onclick="speak()">🎤 Speak details</button>
+    <button id="voiceReportButton" onclick="voiceReport()">🗣️ Talk me through the report</button>
+    <p id="voiceStatus" role="status" aria-live="polite"></p>
+    <br>
+    Photo of the problem: <input id="photo" type="file" accept="image/*">
+    <input id="place" placeholder="Type a place, for example Hassan">
+    <button onclick="showPlace()">Search Place</button>
+    <iframe id="map" src="https://maps.google.com/maps?q=Hassan&z=13&output=embed"></iframe>
+    <button onclick="submitProblem()">Submit Problem</button>
+  </div>
+  <div id="problems" hidden>
+    <p id="actionMessage" role="status" aria-live="polite"></p>
+    <input id="search" placeholder="Search problems..." oninput="show()">
+    <select id="filter" onchange="show()"><option>All</option><option>Water</option><option>Electricity</option><option>Road</option><option>Garbage</option><option>Other</option></select>
+    <div id="list"></div>
+  </div>
+  <div id="dashboard" hidden>
+    <h2>Report totals</h2>
+    <p id="dashboardMessage" role="status" aria-live="polite"></p>
+    <div id="dashboardTotals"></div>
+  </div>
+  <div id="admin" hidden>
+    <h2>Admin sign in</h2>
+    <p>Sign in to manage reports and view reporter contact details.</p>
+    <form id="adminLoginForm">
+      <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Admin password" required>
+      <button id="adminLoginButton" type="submit">Sign in</button>
+    </form>
+    <p id="adminMessage" role="status" aria-live="polite"></p>
+    <div id="adminManager" hidden>
+      <div id="adminToolbar">
+        <strong>Admin access active</strong>
+        <button type="button" onclick="adminLogout()">Log out</button>
+      </div>
+      <p id="adminActionMessage" role="status" aria-live="polite"></p>
+      <input id="adminSearch" placeholder="Search reports..." oninput="show()">
+      <select id="adminFilter" onchange="show()"><option>All</option><option>Water</option><option>Electricity</option><option>Road</option><option>Garbage</option><option>Other</option></select>
+      <div id="adminList"></div>
+    </div>
+  </div>
+</main>
+<div id="guide">🙋</div>
+<button id="helperButton" onclick="$('helper').hidden = !$('helper').hidden">🤖 AI Helper</button>
+<div id="helper" hidden>
+  <p id="reply">Tell me your problem in one line.</p>
+  <input id="helperText" placeholder="water pipe is leaking">
+  <button onclick="helpMe()">Help me</button>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  let problems = [], password = '', adminMode = false;
+  const headers = () => ({ 'x-password': encodeURIComponent(password) });
+
+  function openPage(page) {
+    ['report', 'problems', 'dashboard', 'admin'].forEach(id => $(id).hidden = id !== page);
+    if (page === 'problems' || page === 'dashboard' || (page === 'admin' && adminMode)) load();
+  }
+  function showPlace() {
+    const place = $('place').value;
+    if (place) $('map').src = 'https://maps.google.com/maps?z=14&output=embed&q=' + encodeURIComponent(place);
+  }
+  function adminLogin() {
+    if (adminMode) return openPage('admin');
+    $('adminPassword').value = '';
+    $('adminMessage').textContent = '';
+    $('adminMessage').classList.remove('error');
+    openPage('admin');
+    $('adminPassword').focus();
+  }
+  async function signInAdmin(event) {
+    event.preventDefault();
+    const enteredPassword = $('adminPassword').value;
+    const button = $('adminLoginButton');
+    const message = $('adminMessage');
+    button.disabled = true;
+    message.textContent = 'Checking password…';
+    message.classList.remove('error');
+    try {
+      const response = await fetch('/admin', {
+        headers: { 'x-password': encodeURIComponent(enteredPassword) }
+      });
+      if (response.status === 401) {
+        message.textContent = 'That password is not correct. Please try again.';
+        message.classList.add('error');
+        $('adminPassword').select();
+        return;
+      }
+      if (!response.ok) throw new Error('Could not verify the password. Please try again.');
+      password = enteredPassword;
+      adminMode = true;
+      $('adminPassword').value = '';
+      $('adminLoginForm').hidden = true;
+      $('adminManager').hidden = false;
+      $('actionMessage').textContent = '';
+      openPage('admin');
+    } catch (error) {
+      message.textContent = error.message;
+      message.classList.add('error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  function adminLogout() {
+    password = '';
+    adminMode = false;
+    problems = problems.map(({ phone, ...problem }) => problem);
+    $('adminList').replaceChildren();
+    $('adminLoginForm').hidden = false;
+    $('adminManager').hidden = true;
+    $('actionMessage').textContent = 'You are signed out. Private contact details are hidden.';
+    openPage('problems');
+  }
+  function speak() {
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Speech) return alert('Speaking works in Google Chrome');
+    const listener = new Speech();
+    listener.lang = 'en-IN';
+    listener.onresult = e => $('details').value += e.results[0][0].transcript + ' ';
+    listener.onerror = () => alert('Could not hear you. Allow microphone access and try again.');
+    listener.start();
+  }
+  function say(text) {
+    return new Promise((resolve, reject) => {
+      if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+        reject(new Error('Spoken prompts are not supported in this browser.'));
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'en-IN';
+      utterance.onend = resolve;
+      utterance.onerror = () => reject(new Error('Could not play the voice prompt. Check your device audio.'));
+      speechSynthesis.speak(utterance);
+    });
+  }
+  function listen() {
+    return new Promise((resolve, reject) => {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) {
+        reject(new Error('Speech recognition is not supported. Please fill in the form instead.'));
+        return;
+      }
+      const listener = new Recognition();
+      listener.lang = 'en-IN';
+      listener.onresult = event => {
+        const result = event.results[event.resultIndex] || event.results[0];
+        if (result && result[0]) resolve(result[0].transcript);
+      };
+      listener.onerror = event => {
+        const messages = {
+          'not-allowed': 'Microphone access is blocked. Allow microphone access for localhost in your browser settings.',
+          'service-not-allowed': 'The browser speech service is blocked. Please fill in the form instead.',
+          'audio-capture': 'No microphone was found. Connect a microphone or fill in the form.',
+          network: 'Speech recognition needs an internet connection.'
+        };
+        const error = new Error(messages[event.error] || '');
+        error.code = event.error;
+        reject(error);
+      };
+      listener.onend = () => resolve('');
+      try {
+        listener.start();
+      } catch (error) {
+        reject(new Error('Could not start the microphone. Check its browser permission and try again.'));
+      }
+    });
+  }
+  async function ask(question) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const prompt = attempt ? "Sorry, I didn't catch that. " + question : question;
+      $('voiceReportButton').textContent = '🔊 ' + prompt;
+      $('voiceStatus').textContent = attempt ? 'I did not catch that. Please try again.' : 'Listen to the question, then speak your answer.';
+      await say(prompt);
+      $('voiceReportButton').textContent = '🎤 Listening… speak now';
+      $('voiceStatus').textContent = 'Listening for your answer…';
+      try {
+        const answer = await listen();
+        if (answer.trim()) return answer.trim();
+      } catch (error) {
+        if (error.code !== 'no-speech' && error.code !== 'aborted') throw error;
+      }
+    }
+    throw new Error('I still could not hear you. Check your microphone or fill in the form.');
+  }
+  async function voiceReport() {
+    const button = $('voiceReportButton');
+    button.disabled = true;
+    $('voiceStatus').textContent = '';
+    try {
+      $('name').value = await ask('Hi! Let us make a community report together. What name should I put on the report?');
+      $('phone').value = (await ask('What WhatsApp phone number can the team use to contact you? Please include your country code.')).replace(/\D/g, '');
+      const problem = await ask('In your own words, what problem do you see?');
+      const place = await ask('Where is it? Please say the street or a nearby landmark.');
+      $('details').value = problem;
+      $('place').value = place;
+      $('title').value = problem.split(/[.!?]/)[0].slice(0, 80) || 'Community problem';
+      showPlace();
+
+      const description = (problem + ' ' + place).toLowerCase();
+      if (/water|pipe|leak|drain/.test(description)) $('category').value = 'Water';
+      else if (/current|electric|light|power|wire/.test(description)) $('category').value = 'Electricity';
+      else if (/road|pothole/.test(description)) $('category').value = 'Road';
+      else if (/garbage|waste|trash/.test(description)) $('category').value = 'Garbage';
+      else $('category').value = 'Other';
+
+      const urgency = await ask('Is anyone in immediate danger, or does this need urgent attention?');
+      $('priority').value = /\b(yes|yeah|yep|urgent|danger|immediate)\b/i.test(urgency) ? 'High' : 'Medium';
+      const confirmation = await ask('I have the problem as: ' + problem + ', at ' + place + '. Would you like me to submit it?');
+      if (/\b(yes|yeah|yep|okay|ok)\b/i.test(confirmation)) {
+        const submitted = await submitProblem();
+        if (!submitted) return;
+        await say('Thank you. Your report has been submitted.');
+      } else {
+        $('voiceStatus').textContent = 'Not submitted. You can review or edit the report form.';
+        await say('Okay, your report was not submitted.');
+      }
+    } catch (error) {
+      $('voiceStatus').textContent = error.message;
+    } finally {
+      button.textContent = '🗣️ Talk me through the report';
+      button.disabled = false;
+    }
+  }
+  function helpMe() {
+    const text = $('helperText').value.trim();
+    if (!text) return;
+    const low = text.toLowerCase();
+    let type = 'Other';
+    if (/water|pipe|leak|drain/.test(low)) type = 'Water';
+    else if (/current|electric|light|power|wire/.test(low)) type = 'Electricity';
+    else if (/road|pothole/.test(low)) type = 'Road';
+    else if (/garbage|waste|trash/.test(low)) type = 'Garbage';
+    $('category').value = type;
+    $('priority').value = /danger|urgent|fire|shock|accident/.test(low) ? 'High' : 'Medium';
+    $('details').value = text;
+    if (!$('title').value) $('title').value = type + ' problem';
+    openPage('report');
+    $('reply').textContent = 'Done! Check the form and click Submit.';
+  }
+  async function load() {
+    try {
+      const response = await fetch('/problems', { headers: headers() });
+      if (!response.ok) throw new Error('Could not load the reports.');
+      problems = await response.json();
+      show();
+    } catch (error) {
+      $('actionMessage').textContent = error.message;
+      $('adminActionMessage').textContent = error.message;
+      $('dashboardMessage').textContent = error.message;
+    }
+  }
+  function add(parent, tag, text) {
+    const item = document.createElement(tag);
+    item.textContent = text || '';
+    parent.appendChild(item);
+    return item;
+  }
+  async function act(url, method, body) {
+    try {
+      const response = await fetch(url, { method, headers: headers(), body });
+      if (response.status === 401) {
+        password = '';
+        adminMode = false;
+        problems = problems.map(({ phone, ...problem }) => problem);
+        $('adminList').replaceChildren();
+        $('adminLoginForm').hidden = false;
+        $('adminManager').hidden = true;
+        openPage('admin');
+        $('adminMessage').textContent = 'Please sign in again to manage reports.';
+        return;
+      }
+      if (!response.ok) throw new Error('The action failed. Please try again.');
+      await load();
+      const message = method === 'DELETE' ? 'Report deleted.' : method === 'PATCH' ? 'Report status updated.' : 'Report updated.';
+      $('actionMessage').textContent = message;
+      $('adminActionMessage').textContent = message;
+    } catch (error) {
+      $('actionMessage').textContent = error.message;
+      $('adminActionMessage').textContent = error.message;
+    }
+  }
+  function renderProblemCards(container, search, filter, adminView) {
+    const word = search.value.toLowerCase();
+    const type = filter.value;
+    container.textContent = '';
+    problems.slice().reverse()
+      .filter(p => type === 'All' || (p.category || 'Other') === type)
+      .filter(p => ((p.title || '') + (p.details || '') + (p.name || '')).toLowerCase().includes(word))
+      .forEach(p => {
+        const card = add(container, 'div');
+        const status = p.status || 'Pending';
+        card.className = 'card ' + status;
+        add(card, 'h3', p.title);
+        add(card, 'b', 'Status: ' + status);
+        add(card, 'p', p.details);
+        add(card, 'p', (p.category || 'Other') + ' | ' + (p.priority || 'Medium') + ' priority | By ' + p.name + ' on ' + p.date);
+        if (adminView && p.phone) {
+          add(card, 'p', 'WhatsApp: ' + p.phone);
+          const digits = String(p.phone).replace(/\D/g, '');
+          if (digits.length >= 8) {
+            const link = add(card, 'a', 'Message on WhatsApp');
+            link.href = 'https://wa.me/' + digits;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+          }
+        }
+        if (p.photo && p.photo.startsWith('data:image/')) add(card, 'img').src = p.photo;
+        add(card, 'button', '👍 ' + (p.likes || 0)).onclick = () => act('/problems/' + p.id + '/like', 'POST');
+        if (adminView) {
+          add(card, 'button', 'Change Status').onclick = () => act('/problems/' + p.id, 'PATCH');
+          const deleteButton = add(card, 'button', 'Delete');
+          const confirmDelete = add(card, 'button', 'Confirm delete');
+          const cancelDelete = add(card, 'button', 'Cancel');
+          confirmDelete.hidden = true;
+          cancelDelete.hidden = true;
+          deleteButton.onclick = () => {
+            deleteButton.hidden = true;
+            confirmDelete.hidden = false;
+            cancelDelete.hidden = false;
+          };
+          confirmDelete.onclick = () => act('/problems/' + p.id, 'DELETE');
+          cancelDelete.onclick = () => {
+            deleteButton.hidden = false;
+            confirmDelete.hidden = true;
+            cancelDelete.hidden = true;
+          };
+        }
+        (p.comments || []).forEach(text => add(card, 'p', '💬 ' + text));
+        const box = add(card, 'input');
+        box.placeholder = 'Write a comment';
+        add(card, 'button', 'Add Comment').onclick = () => {
+          if (box.value.trim()) act('/problems/' + p.id + '/comment', 'POST', JSON.stringify({ text: box.value.trim() }));
+        };
+      });
+  }
+  function show() {
+    const status = p => p.status || (p.solved ? 'Solved' : 'Pending');
+    const solved = problems.filter(p => status(p) === 'Solved').length;
+    $('dashboardMessage').textContent = '';
+    $('dashboardTotals').textContent = '';
+    add($('dashboardTotals'), 'h2', 'Total reports: ' + problems.length);
+    add($('dashboardTotals'), 'h2', 'Solved: ' + solved);
+    add($('dashboardTotals'), 'h2', 'Not solved: ' + (problems.length - solved));
+    ['Pending', 'Working'].forEach(s => add($('dashboardTotals'), 'p', s + ': ' + problems.filter(p => status(p) === s).length));
+    renderProblemCards($('list'), $('search'), $('filter'), false);
+    if (adminMode) renderProblemCards($('adminList'), $('adminSearch'), $('adminFilter'), true);
+    else $('adminList').replaceChildren();
+  }
+  async function smallPhoto(file) {
+    if (!file) return '';
+    const picture = await createImageBitmap(file);
+    const scale = Math.min(1, 800 / Math.max(picture.width, picture.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = picture.width * scale;
+    canvas.height = picture.height * scale;
+    canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.7);
+  }
+  async function submitProblem() {
+    const data = {};
+    ['name', 'phone', 'title', 'details', 'category', 'priority'].forEach(id => data[id] = $(id).value);
+    if (!data.name || !data.title || !data.details) return alert('Fill name, title and details');
+    if ($('place').value) data.details += '\nPlace: ' + $('place').value;
+    data.photo = await smallPhoto($('photo').files[0]);
+    const response = await fetch('/problems', { method: 'POST', body: JSON.stringify(data) });
+    if (!response.ok) throw new Error('Could not submit the report. Please try again.');
+    $('phone').value = $('title').value = $('details').value = $('photo').value = '';
+    openPage('problems');
+    return true;
+  }
+  $('adminLoginForm').addEventListener('submit', signInAdmin);
+  load();
+</script>
+</body>
+</html>
