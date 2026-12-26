@@ -2,10 +2,10 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PASSWORD = '2345';
+const PASSWORD = process.env.ADMIN_PASSWORD || require('crypto').randomUUID();
+const PORT = process.env.PORT || 3000;
 const dataFile = path.join(__dirname, 'problems.json');
 const pageFile = path.join(__dirname, 'index.html');
-
 const save = list => fs.writeFileSync(dataFile, JSON.stringify(list, null, 2));
 
 function load() {
@@ -98,4 +98,4 @@ http.createServer((req, res) => {
   }
 
   send(res, 404, {});
-}).listen(3000, () => console.log('Running at http://localhost:3000'));
+}).listen(PORT, () => console.log('Running at http://localhost:' + PORT));
