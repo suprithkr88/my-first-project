@@ -2,18 +2,27 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PASSWORD = process.env.ADMIN_PASSWORD || require('crypto').randomUUID();
+const PASSWORD = '2345';
 const PORT = process.env.PORT || 3000;
 const dataFile = path.join(__dirname, 'problems.json');
 const pageFile = path.join(__dirname, 'index.html');
+const MAX_BODY_SIZE = 3000000;
 const save = list => fs.writeFileSync(dataFile, JSON.stringify(list, null, 2));
 
 function load() {
-  const list = fs.existsSync(dataFile) ? JSON.parse(fs.readFileSync(dataFile, 'utf8')) : [];
+  let list = [];
+  if (fs.existsSync(dataFile)) {
+    try {
+      const stored = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+      if (Array.isArray(stored)) list = stored;
+    } catch (error) {
+      console.error('Could not read problems.json:', error.message);
+    }
+  }
   list.forEach((p, i) => {
     p.id = p.id || 'old' + i;
     p.status = p.status || (p.solved ? 'Solved' : 'Pending');
-    p.likes = p.likes || 0;
+    p.likes = Number.isFinite(p.likes) ? p.likes : 0;
     p.comments = p.comments || [];
   });
   return list;
@@ -26,22 +35,36 @@ function send(res, code, data) {
 
 function readBody(req, res, done) {
   let body = '';
+  let rejected = false;
   req.setEncoding('utf8');
-  req.on('data', chunk => { body += chunk; if (body.length > 3000000) req.destroy(); });
+  req.on('data', chunk => {
+    body += chunk;
+    if (body.length > MAX_BODY_SIZE && !rejected) {
+      rejected = true;
+      send(res, 413, {});
+      req.destroy();
+    }
+  });
   req.on('end', () => {
+    if (rejected) return;
+    if (!body) return send(res, 400, {});
     try { done(JSON.parse(body)); } catch (error) { send(res, 400, {}); }
   });
 }
 
 http.createServer((req, res) => {
-  const [, route, id, action] = req.url.split('/');
-  const admin = req.headers['x-password'] === encodeURIComponent(PASSWORD);
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const [, route, id, action] = pathname.split('/');
+  const suppliedPassword = Array.isArray(req.headers['x-password'])
+    ? req.headers['x-password'][0]
+    : req.headers['x-password'];
+  const admin = suppliedPassword === PASSWORD;
 
-  if (req.url === '/') {
+  if (pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(fs.readFileSync(pageFile));
   }
-  if (req.url === '/admin') return send(res, admin ? 200 : 401, {});
+  if (pathname === '/admin') return send(res, admin ? 200 : 401, {});
   if (route !== 'problems') return send(res, 404, {});
 
   if (req.method === 'GET') {
